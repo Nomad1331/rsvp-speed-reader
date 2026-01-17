@@ -21,6 +21,12 @@ export default function RSVPReader() {
   const getCurrentWord = () => {
     if (words.length === 0 || currentIndex >= words.length) return null;
     const word = words[currentIndex];
+    
+    // Handle pause "words" (empty strings)
+    if (!word || word.trim() === '') {
+      return { before: '', orp: ' ', after: '' }; // Show blank space during pause
+    }
+    
     const orpIndex = Math.floor((word.length - 1) / 2);
     
     const before = word.slice(0, orpIndex);
@@ -90,7 +96,7 @@ export default function RSVPReader() {
 
         setLoadingProgress('Processing words...');
         setText(fullText);
-        const wordsArray = fullText.split(/\s+/).filter(w => w.length > 0);
+        const wordsArray = processTextWithPauses(fullText);
         setWords(wordsArray);
         setCurrentIndex(0);
         setIsPlaying(false);
@@ -99,7 +105,7 @@ export default function RSVPReader() {
       } else if (file.type === 'text/plain') {
         const content = await file.text();
         setText(content);
-        const wordsArray = content.split(/\s+/).filter(w => w.length > 0);
+        const wordsArray = processTextWithPauses(content);
         setWords(wordsArray);
         setCurrentIndex(0);
         setIsPlaying(false);
@@ -119,10 +125,36 @@ export default function RSVPReader() {
   const handlePaste = (e) => {
     const pastedText = e.target.value;
     setText(pastedText);
-    const wordsArray = pastedText.split(/\s+/).filter(w => w.length > 0);
+    const wordsArray = processTextWithPauses(pastedText);
     setWords(wordsArray);
     setCurrentIndex(0);
     setIsPlaying(false);
+  };
+
+  // Process text to add pauses at punctuation
+  const processTextWithPauses = (content) => {
+    // Split by whitespace first
+    const rawWords = content.split(/\s+/).filter(w => w.length > 0);
+    const processedWords = [];
+    
+    rawWords.forEach(word => {
+      // Check if word ends with punctuation
+      const endsWithComma = word.endsWith(',');
+      const endsWithPeriod = word.endsWith('.') || word.endsWith('!') || word.endsWith('?');
+      const endsWithSemicolon = word.endsWith(';') || word.endsWith(':');
+      
+      // Add the word itself
+      processedWords.push(word);
+      
+      // Add pause "words" (empty strings that will show as blank)
+      if (endsWithComma || endsWithSemicolon) {
+        processedWords.push('', ''); // 2 extra beats for comma/semicolon
+      } else if (endsWithPeriod) {
+        processedWords.push('', '', '', ''); // 4 extra beats for period/end of sentence
+      }
+    });
+    
+    return processedWords;
   };
 
   const togglePlay = () => {
