@@ -12,58 +12,25 @@ export default function RSVPReader() {
   const [countdown, setCountdown] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
   const [loadingProgress, setLoadingProgress] = useState('');
-  const [showQuestion, setShowQuestion] = useState(false);
-  const [currentQuestion, setCurrentQuestion] = useState('');
+  
+  // Q&A feature
+  const [sections, setSections] = useState([]);
+  const [currentSectionIndex, setCurrentSectionIndex] = useState(0);
+  const [showQuestionModal, setShowQuestionModal] = useState(false);
   const [currentAnswer, setCurrentAnswer] = useState('');
   const [qaHistory, setQaHistory] = useState([]);
   const [showResults, setShowResults] = useState(false);
-  const [sections, setSections] = useState([]);
-  const [currentSectionIndex, setCurrentSectionIndex] = useState(0);
+  const [sectionComplete, setSectionComplete] = useState(false);
+  
   const intervalRef = useRef(null);
   const fileInputRef = useRef(null);
   const countdownRef = useRef(null);
 
   const delay = (60 / wpm) * 1000;
 
-  // Parse structured text with questions
-  const parseStructuredText = (content) => {
-    const lines = content.split('\n');
-    const parsed = [];
-    let currentSection = { type: null, content: '' };
-    
-    lines.forEach(line => {
-      const trimmed = line.trim();
-      
-      if (trimmed === '===TEXT===') {
-        // Save previous section if exists
-        if (currentSection.type && currentSection.content.trim()) {
-          parsed.push({ ...currentSection, content: currentSection.content.trim() });
-        }
-        currentSection = { type: 'text', content: '' };
-      } else if (trimmed === '===QUESTION===') {
-        // Save previous section if exists
-        if (currentSection.type && currentSection.content.trim()) {
-          parsed.push({ ...currentSection, content: currentSection.content.trim() });
-        }
-        currentSection = { type: 'question', content: '' };
-      } else if (trimmed === '===END===') {
-        // Save final section
-        if (currentSection.type && currentSection.content.trim()) {
-          parsed.push({ ...currentSection, content: currentSection.content.trim() });
-        }
-      } else if (trimmed && currentSection.type) {
-        // Add line to current section
-        currentSection.content += (currentSection.content ? ' ' : '') + trimmed;
-      }
-    });
-    
-    return parsed;
-  };
-
   const getCurrentWord = () => {
     if (words.length === 0 || currentIndex >= words.length) return null;
     const word = words[currentIndex];
-    
     const orpIndex = Math.floor((word.length - 1) / 2);
     
     const before = word.slice(0, orpIndex);
@@ -75,40 +42,74 @@ export default function RSVPReader() {
 
   const currentWord = getCurrentWord();
 
+  // Parse structured text
+  const parseStructuredText = (content) => {
+    const lines = content.split('\n');
+    const parsed = [];
+    let currentSection = { type: null, content: '' };
+    let insideSection = false;
+    
+    lines.forEach(line => {
+      const trimmed = line.trim();
+      
+      if (trimmed === '===TEXT===') {
+        // Save previous section if exists
+        if (currentSection.type && currentSection.content.trim()) {
+          parsed.push({ ...currentSection, content: currentSection.content.trim() });
+        }
+        currentSection = { type: 'text', content: '' };
+        insideSection = true;
+      } else if (trimmed === '===QUESTION===') {
+        // Save previous section if exists
+        if (currentSection.type && currentSection.content.trim()) {
+          parsed.push({ ...currentSection, content: currentSection.content.trim() });
+        }
+        currentSection = { type: 'question', content: '' };
+        insideSection = true;
+      } else if (trimmed === '===END===') {
+        // Save final section
+        if (currentSection.type && currentSection.content.trim()) {
+          parsed.push({ ...currentSection, content: currentSection.content.trim() });
+        }
+        insideSection = false;
+      } else if (trimmed && insideSection) {
+        // Add line to current section
+        currentSection.content += (currentSection.content ? ' ' : '') + trimmed;
+      }
+    });
+    
+    console.log('Parsed sections:', parsed);
+    return parsed;
+  };
+
+  // Main playback effect
   useEffect(() => {
     if (isPlaying && words.length > 0 && countdown === 0) {
+      if (currentIndex >= words.length) {
+        setIsPlaying(false);
+        setSectionComplete(true);
+        return;
+      }
+
       const word = words[currentIndex];
       const endsWithComma = word?.endsWith(',');
       const endsWithPeriod = word?.endsWith('.') || word?.endsWith('!') || word?.endsWith('?');
       const endsWithSemicolon = word?.endsWith(';') || word?.endsWith(':');
       
-      // Calculate how long to show this word
       let displayTime = delay;
       if (endsWithComma || endsWithSemicolon) {
-        displayTime = delay * 1.5; // 50% longer
+        displayTime = delay * 1.5;
       } else if (endsWithPeriod) {
-        displayTime = delay * 4; // 4x longer
+        displayTime = delay * 4;
       }
       
       intervalRef.current = setTimeout(() => {
-        setCurrentIndex((prev) => {
-          if (prev >= words.length - 1) {
-            setIsPlaying(false);
-            return prev;
-          }
-          return prev + 1;
-        });
+        setCurrentIndex(prev => prev + 1);
       }, displayTime);
-    } else {
-      if (intervalRef.current) {
-        clearTimeout(intervalRef.current);
-      }
     }
 
     return () => {
-      if (intervalRef.current) {
-        clearTimeout(intervalRef.current);
-      }
+      if (intervalRef.current) clearTimeout(intervalRef.current);
     };
   }, [isPlaying, words.length, delay, countdown, currentIndex]);
 
@@ -141,98 +142,51 @@ export default function RSVPReader() {
         }
 
         if (!fullText.trim()) {
-          throw new Error('No text found in PDF. It might be an image-based PDF.');
+          throw new Error('No text found in PDF.');
         }
 
-        setLoadingProgress('Processing words...');
-        setText(fullText);
-        
-        // Check if text has structured format
-        if (fullText.includes('===TEXT===') || fullText.includes('===QUESTION===')) {
-          const parsed = parseStructuredText(fullText);
-          setSections(parsed);
-          setCurrentSectionIndex(0);
-          
-          const firstText = parsed.find(s => s.type === 'text');
-          if (firstText) {
-            const wordsArray = firstText.content.split(/\s+/).filter(w => w.length > 0);
-            setWords(wordsArray);
-          }
-        } else {
-          setSections([]);
-          const wordsArray = fullText.split(/\s+/).filter(w => w.length > 0);
-          setWords(wordsArray);
-        }
-        
-        setCurrentIndex(0);
-        setIsPlaying(false);
-        setMenuOpen(false);
-        setLoadingProgress('');
-        setQaHistory([]);
+        processText(fullText);
       } else if (file.type === 'text/plain') {
         const content = await file.text();
-        setText(content);
-        
-        if (content.includes('===TEXT===') || content.includes('===QUESTION===')) {
-          const parsed = parseStructuredText(content);
-          setSections(parsed);
-          setCurrentSectionIndex(0);
-          
-          const firstText = parsed.find(s => s.type === 'text');
-          if (firstText) {
-            const wordsArray = firstText.content.split(/\s+/).filter(w => w.length > 0);
-            setWords(wordsArray);
-          }
-        } else {
-          setSections([]);
-          const wordsArray = content.split(/\s+/).filter(w => w.length > 0);
-          setWords(wordsArray);
-        }
-        
-        setCurrentIndex(0);
-        setIsPlaying(false);
-        setMenuOpen(false);
-        setQaHistory([]);
+        processText(content);
       } else {
         throw new Error('Please upload a PDF or TXT file');
       }
     } catch (error) {
-      console.error('File upload error:', error);
-      alert(`Error: ${error.message || 'Failed to read file. Try a smaller PDF or convert to TXT.'}`);
-      setLoadingProgress('');
+      alert(`Error: ${error.message}`);
     } finally {
       setIsLoading(false);
+      setLoadingProgress('');
+      setMenuOpen(false);
     }
   };
 
-  const handlePaste = (e) => {
-    const pastedText = e.target.value;
-    setText(pastedText);
+  const processText = (content) => {
+    setText(content);
     
-    // Check if text has structured format
-    if (pastedText.includes('===TEXT===') || pastedText.includes('===QUESTION===')) {
-      const parsed = parseStructuredText(pastedText);
-      console.log('Parsed sections:', parsed);
+    if (content.includes('===TEXT===') || content.includes('===QUESTION===')) {
+      const parsed = parseStructuredText(content);
       setSections(parsed);
       setCurrentSectionIndex(0);
       
-      // Load first text section
       const firstText = parsed.find(s => s.type === 'text');
       if (firstText) {
         const wordsArray = firstText.content.split(/\s+/).filter(w => w.length > 0);
-        console.log('First section has', wordsArray.length, 'words');
         setWords(wordsArray);
       }
     } else {
-      // Regular text without structure
       setSections([]);
-      const wordsArray = pastedText.split(/\s+/).filter(w => w.length > 0);
+      const wordsArray = content.split(/\s+/).filter(w => w.length > 0);
       setWords(wordsArray);
     }
     
     setCurrentIndex(0);
-    setIsPlaying(false);
+    setSectionComplete(false);
     setQaHistory([]);
+  };
+
+  const handlePaste = (e) => {
+    processText(e.target.value);
   };
 
   const togglePlay = () => {
@@ -242,10 +196,10 @@ export default function RSVPReader() {
     }
     if (currentIndex >= words.length - 1) {
       setCurrentIndex(0);
+      setSectionComplete(false);
     }
     
     if (!isPlaying) {
-      // Start countdown
       setCountdown(5);
       setIsPlaying(true);
       setMenuOpen(false);
@@ -260,52 +214,9 @@ export default function RSVPReader() {
         });
       }, 1000);
     } else {
-      // Pause immediately
       setIsPlaying(false);
       setCountdown(0);
-      if (countdownRef.current) {
-        clearInterval(countdownRef.current);
-      }
-    }
-  };
-
-  const handleAnswerSubmit = () => {
-    setQaHistory([...qaHistory, { question: currentQuestion, answer: currentAnswer }]);
-    setCurrentAnswer('');
-    setShowQuestion(false);
-    
-    // Continue to next section
-    if (currentSectionIndex < sections.length - 1) {
-      const nextSection = sections[currentSectionIndex + 1];
-      if (nextSection.type === 'text') {
-        const wordsArray = nextSection.content.split(/\s+/).filter(w => w.length > 0);
-        setWords(wordsArray);
-        setCurrentIndex(0);
-        setCurrentSectionIndex(currentSectionIndex + 1);
-        
-        // Auto-start after answering
-        setTimeout(() => {
-          setCountdown(5);
-          setIsPlaying(true);
-          countdownRef.current = setInterval(() => {
-            setCountdown((prev) => {
-              if (prev <= 1) {
-                clearInterval(countdownRef.current);
-                return 0;
-              }
-              return prev - 1;
-            });
-          }, 1000);
-        }, 500);
-      } else if (nextSection.type === 'question') {
-        // Another question immediately
-        setCurrentQuestion(nextSection.content);
-        setShowQuestion(true);
-        setCurrentSectionIndex(currentSectionIndex + 1);
-      }
-    } else {
-      // Done with all sections
-      setShowResults(true);
+      if (countdownRef.current) clearInterval(countdownRef.current);
     }
   };
 
@@ -313,13 +224,59 @@ export default function RSVPReader() {
     setCurrentIndex(0);
     setIsPlaying(false);
     setCountdown(0);
-    setShowQuestion(false);
-    setShowResults(false);
-    setQaHistory([]);
-    setCurrentSectionIndex(0);
-    if (countdownRef.current) {
-      clearInterval(countdownRef.current);
+    setSectionComplete(false);
+    if (countdownRef.current) clearInterval(countdownRef.current);
+  };
+
+  const handleContinue = () => {
+    // Check if we're at the end
+    if (currentSectionIndex >= sections.length - 1) {
+      if (qaHistory.length > 0) {
+        setShowResults(true);
+      }
+      return;
     }
+
+    const nextSection = sections[currentSectionIndex + 1];
+    
+    if (nextSection.type === 'question') {
+      setShowQuestionModal(true);
+    } else {
+      // Next text section
+      const wordsArray = nextSection.content.split(/\s+/).filter(w => w.length > 0);
+      setWords(wordsArray);
+      setCurrentIndex(0);
+      setCurrentSectionIndex(currentSectionIndex + 1);
+      setSectionComplete(false);
+      
+      setTimeout(() => {
+        setCountdown(5);
+        setIsPlaying(true);
+        countdownRef.current = setInterval(() => {
+          setCountdown((prev) => {
+            if (prev <= 1) {
+              clearInterval(countdownRef.current);
+              return 0;
+            }
+            return prev - 1;
+          });
+        }, 1000);
+      }, 100);
+    }
+  };
+
+  const handleAnswerSubmit = () => {
+    const currentQuestion = sections[currentSectionIndex + 1];
+    if (currentQuestion) {
+      setQaHistory([...qaHistory, { 
+        question: currentQuestion.content, 
+        answer: currentAnswer 
+      }]);
+    }
+    setCurrentAnswer('');
+    setShowQuestionModal(false);
+    setCurrentSectionIndex(currentSectionIndex + 1);
+    setSectionComplete(true); // Mark as complete to show continue button
   };
 
   const handleWpmChange = (newWpm) => {
@@ -336,10 +293,9 @@ export default function RSVPReader() {
     }
   };
 
-  // Keyboard shortcuts
   useEffect(() => {
     const handleKeyPress = (e) => {
-      if (e.code === 'Space') {
+      if (e.code === 'Space' && !showQuestionModal) {
         e.preventDefault();
         togglePlay();
       } else if (e.code === 'Escape') {
@@ -351,11 +307,11 @@ export default function RSVPReader() {
 
     window.addEventListener('keydown', handleKeyPress);
     return () => window.removeEventListener('keydown', handleKeyPress);
-  }, [words.length, currentIndex, isPlaying]);
+  }, [words.length, currentIndex, isPlaying, showQuestionModal]);
 
   return (
     <div className="min-h-screen bg-black text-white flex items-center justify-center relative overflow-hidden">
-      {/* Hamburger Menu Button */}
+      {/* Hamburger Menu */}
       <button
         onClick={() => setMenuOpen(!menuOpen)}
         className="fixed top-4 left-4 z-50 p-3 bg-gray-900 bg-opacity-80 hover:bg-opacity-100 rounded-lg transition-all"
@@ -364,15 +320,10 @@ export default function RSVPReader() {
       </button>
 
       {/* Slide-out Menu */}
-      <div
-        className={`fixed top-0 left-0 h-full w-80 bg-gray-900 z-40 transform transition-transform duration-300 ease-in-out overflow-y-auto ${
-          menuOpen ? 'translate-x-0' : '-translate-x-full'
-        }`}
-      >
+      <div className={`fixed top-0 left-0 h-full w-80 bg-gray-900 z-40 transform transition-transform duration-300 ease-in-out overflow-y-auto ${menuOpen ? 'translate-x-0' : '-translate-x-full'}`}>
         <div className="p-6 pt-20">
           <h2 className="text-xl font-bold mb-6">RSVP Speed Reader</h2>
           
-          {/* File Upload */}
           <div className="mb-6">
             <input
               ref={fileInputRef}
@@ -390,30 +341,26 @@ export default function RSVPReader() {
               {isLoading ? 'Loading...' : 'Upload PDF or TXT'}
             </button>
             {loadingProgress && (
-              <div className="mt-2 text-xs text-gray-400 text-center">
-                {loadingProgress}
-              </div>
+              <div className="mt-2 text-xs text-gray-400 text-center">{loadingProgress}</div>
             )}
           </div>
 
-          {/* Text Input */}
           <textarea
             value={text}
             onChange={handlePaste}
-            placeholder="Or paste your text here...
+            placeholder="Paste text here...
 
-Format with questions:
+With questions:
 ===TEXT===
-Your passage text here...
+Your text...
 ===QUESTION===
-Your question here?
+Question?
 ===TEXT===
-Next passage...
+More text...
 ===END==="
             className="w-full h-40 bg-gray-800 border border-gray-700 rounded-lg p-4 text-sm resize-none focus:outline-none focus:border-gray-600 mb-6"
           />
 
-          {/* WPM Controls */}
           <div className="mb-6">
             <label className="block text-sm text-gray-400 mb-3">Reading Speed (WPM)</label>
             <div className="grid grid-cols-3 gap-2 mb-3">
@@ -421,11 +368,7 @@ Next passage...
                 <button
                   key={speed}
                   onClick={() => handleWpmChange(speed)}
-                  className={`px-3 py-2 rounded-lg transition-colors text-sm ${
-                    wpm === speed
-                      ? 'bg-red-600 text-white'
-                      : 'bg-gray-800 hover:bg-gray-700'
-                  }`}
+                  className={`px-3 py-2 rounded-lg transition-colors text-sm ${wpm === speed ? 'bg-red-600 text-white' : 'bg-gray-800 hover:bg-gray-700'}`}
                 >
                   {speed}
                 </button>
@@ -442,7 +385,6 @@ Next passage...
             />
           </div>
 
-          {/* Playback Controls */}
           <div className="space-y-3 mb-6">
             <button
               onClick={togglePlay}
@@ -462,7 +404,6 @@ Next passage...
             </button>
           </div>
 
-          {/* Progress */}
           {words.length > 0 && (
             <div className="mb-4">
               <div className="text-sm text-gray-400 mb-2">
@@ -477,7 +418,6 @@ Next passage...
             </div>
           )}
 
-          {/* Keyboard Shortcuts */}
           <div className="text-xs text-gray-500 space-y-1">
             <div>Space: Play/Pause</div>
             <div>R: Reset</div>
@@ -486,9 +426,67 @@ Next passage...
         </div>
       </div>
 
+      {/* Question Modal */}
+      {showQuestionModal && (
+        <div className="absolute inset-0 bg-black bg-opacity-95 flex items-center justify-center z-50 p-6">
+          <div className="max-w-2xl w-full">
+            <h2 className="text-2xl font-bold text-red-500 mb-6">Question</h2>
+            <p className="text-xl text-white mb-6">{sections[currentSectionIndex + 1]?.content}</p>
+            <textarea
+              value={currentAnswer}
+              onChange={(e) => setCurrentAnswer(e.target.value)}
+              placeholder="Type your answer here..."
+              className="w-full h-40 bg-gray-900 border border-gray-700 rounded-lg p-4 text-white resize-none focus:outline-none focus:border-red-500 mb-4"
+              autoFocus
+            />
+            <button
+              onClick={handleAnswerSubmit}
+              className="w-full px-6 py-3 bg-red-600 hover:bg-red-700 rounded-lg transition-colors font-semibold"
+            >
+              Submit & Continue
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Results Modal */}
+      {showResults && (
+        <div className="absolute inset-0 bg-black bg-opacity-95 flex items-center justify-center z-50 p-6 overflow-y-auto">
+          <div className="max-w-3xl w-full py-8">
+            <h2 className="text-3xl font-bold text-red-500 mb-8">Session Complete!</h2>
+            <div className="space-y-6">
+              {qaHistory.map((qa, idx) => (
+                <div key={idx} className="bg-gray-900 rounded-lg p-6">
+                  <p className="text-lg font-semibold text-white mb-3">Q{idx + 1}: {qa.question}</p>
+                  <p className="text-gray-300">Your answer: {qa.answer || '(No answer provided)'}</p>
+                </div>
+              ))}
+            </div>
+            <button
+              onClick={() => {
+                setShowResults(false);
+                setCurrentSectionIndex(0);
+                setSectionComplete(false);
+                setQaHistory([]);
+                if (sections.length > 0) {
+                  const firstText = sections.find(s => s.type === 'text');
+                  if (firstText) {
+                    const wordsArray = firstText.content.split(/\s+/).filter(w => w.length > 0);
+                    setWords(wordsArray);
+                    setCurrentIndex(0);
+                  }
+                }
+              }}
+              className="w-full mt-8 px-6 py-3 bg-gray-800 hover:bg-gray-700 rounded-lg transition-colors font-semibold"
+            >
+              Start New Session
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Main Reading Area */}
       <div className="w-full h-full flex items-center justify-center relative">
-        {/* Vertical markers - positioned away from text */}
         <div className="absolute left-1/2 w-px bg-gray-600" style={{ height: '180px', top: 'calc(50% - 280px)', transform: 'translateX(-0.5px)' }} />
         <div className="absolute left-1/2 w-px bg-gray-600" style={{ height: '180px', top: 'calc(50% + 100px)', transform: 'translateX(-0.5px)' }} />
         
@@ -515,10 +513,23 @@ Next passage...
             </div>
           )}
         </div>
+
+        {/* Continue Button */}
+        {sectionComplete && sections.length > 0 && !showQuestionModal && !showResults && (
+          <div className="absolute bottom-20">
+            <button
+              onClick={handleContinue}
+              className="px-8 py-4 bg-red-600 hover:bg-red-700 rounded-lg font-semibold text-lg shadow-lg animate-pulse"
+            >
+              {currentSectionIndex >= sections.length - 1 ? 
+                'View Results' 
+                : (sections[currentSectionIndex + 1]?.type === 'question' ? 'Show Question' : 'Continue Reading')}
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* Minimal word counter in bottom right corner */}
-      {words.length > 0 && (
+      {words.length > 0 && !showQuestionModal && !showResults && (
         <div className="fixed bottom-3 right-3 text-xs text-gray-700 opacity-30">
           {currentIndex + 1}/{words.length}
         </div>
