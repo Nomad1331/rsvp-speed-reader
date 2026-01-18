@@ -212,6 +212,7 @@ export default function RSVPReader() {
     // Check if text has structured format
     if (pastedText.includes('===TEXT===') || pastedText.includes('===QUESTION===')) {
       const parsed = parseStructuredText(pastedText);
+      console.log('Parsed sections:', parsed);
       setSections(parsed);
       setCurrentSectionIndex(0);
       
@@ -219,6 +220,7 @@ export default function RSVPReader() {
       const firstText = parsed.find(s => s.type === 'text');
       if (firstText) {
         const wordsArray = firstText.content.split(/\s+/).filter(w => w.length > 0);
+        console.log('First section has', wordsArray.length, 'words');
         setWords(wordsArray);
       }
     } else {
