@@ -16,7 +16,12 @@ export default function RSVPReader() {
   // AI Question Generation
   const [groqApiKey, setGroqApiKey] = useState('');
   const [difficulty, setDifficulty] = useState('medium');
+  const [questionMode, setQuestionMode] = useState('chunked');
   const [isGenerating, setIsGenerating] = useState(false);
+  
+  // Pause multipliers
+  const [commaMultiplier, setCommaMultiplier] = useState(1.5);
+  const [periodMultiplier, setPeriodMultiplier] = useState(4);
   
   // Q&A feature
   const [sections, setSections] = useState([]);
@@ -70,27 +75,23 @@ export default function RSVPReader() {
       const trimmed = line.trim();
       
       if (trimmed === '===TEXT===') {
-        // Save previous section if exists
         if (currentSection.type && currentSection.content.trim()) {
           parsed.push({ ...currentSection, content: currentSection.content.trim() });
         }
         currentSection = { type: 'text', content: '' };
         insideSection = true;
       } else if (trimmed === '===QUESTION===') {
-        // Save previous section if exists
         if (currentSection.type && currentSection.content.trim()) {
           parsed.push({ ...currentSection, content: currentSection.content.trim() });
         }
         currentSection = { type: 'question', content: '' };
         insideSection = true;
       } else if (trimmed === '===END===') {
-        // Save final section
         if (currentSection.type && currentSection.content.trim()) {
           parsed.push({ ...currentSection, content: currentSection.content.trim() });
         }
         insideSection = false;
       } else if (trimmed && insideSection) {
-        // Add line to current section
         currentSection.content += (currentSection.content ? ' ' : '') + trimmed;
       }
     });
@@ -115,9 +116,9 @@ export default function RSVPReader() {
       
       let displayTime = delay;
       if (endsWithComma || endsWithSemicolon) {
-        displayTime = delay * 1.5;
+        displayTime = delay * commaMultiplier;
       } else if (endsWithPeriod) {
-        displayTime = delay * 4;
+        displayTime = delay * periodMultiplier;
       }
       
       intervalRef.current = setTimeout(() => {
@@ -128,7 +129,7 @@ export default function RSVPReader() {
     return () => {
       if (intervalRef.current) clearTimeout(intervalRef.current);
     };
-  }, [isPlaying, words.length, delay, countdown, currentIndex]);
+  }, [isPlaying, words.length, delay, countdown, currentIndex, commaMultiplier, periodMultiplier]);
 
   const handleFileUpload = async (e) => {
     const file = e.target.files?.[0];
@@ -226,6 +227,28 @@ export default function RSVPReader() {
         hard: 'Create analytical questions that require inference, critical thinking, and connecting ideas beyond what is explicitly stated.'
       };
 
+      const modePrompts = {
+        chunked: `Break the text into logical, coherent sections based on natural topic shifts, paragraph breaks, or conceptual divisions. Each section should be self-contained and keep related ideas together.
+
+For each section:
+1. Identify where one topic/idea ends and another begins
+2. Generate 1-3 questions appropriate for that section's content (more complex sections can have more questions)
+3. Format as: ===TEXT=== [section] ===QUESTION=== [Q1] ===QUESTION=== [Q2] etc.
+
+Make sure sections are meaningful chunks that make sense to read and comprehend as units.`,
+        
+        end: `Read the entire text and generate 3-5 comprehensive questions that test overall understanding.
+
+Format as:
+===TEXT===
+[entire text]
+===QUESTION===
+[Q1]
+===QUESTION===
+[Q2]
+etc.`
+      };
+
       const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
         method: 'POST',
         headers: {
@@ -244,21 +267,17 @@ ${text}
 Difficulty level: ${difficulty}
 ${difficultyPrompts[difficulty]}
 
-Generate 3-5 questions that test comprehension of this text. Each question should be specific and answerable based on the content.
+Question Mode: ${questionMode}
+${modePrompts[questionMode]}
 
-Format your response EXACTLY like this with no extra text:
-===TEXT===
-${text}
-===QUESTION===
-[Question 1]
-===QUESTION===
-[Question 2]
-===QUESTION===
-[Question 3]
-===END===`
+IMPORTANT: 
+- End your response with ===END===
+- Use ONLY the markers: ===TEXT===, ===QUESTION===, ===END===
+- Do not add any extra commentary or explanations
+- Questions should be specific and answerable from the text`
           }],
           temperature: 0.7,
-          max_tokens: 2000
+          max_tokens: 3000
         })
       });
 
@@ -320,7 +339,6 @@ ${text}
   };
 
   const handleContinue = () => {
-    // Check if we're at the end
     if (currentSectionIndex >= sections.length - 1) {
       if (qaHistory.length > 0) {
         setShowResults(true);
@@ -333,7 +351,6 @@ ${text}
     if (nextSection.type === 'question') {
       setShowQuestionModal(true);
     } else {
-      // Next text section
       const wordsArray = nextSection.content.split(/\s+/).filter(w => w.length > 0);
       setWords(wordsArray);
       setCurrentIndex(0);
@@ -367,7 +384,7 @@ ${text}
     setCurrentAnswer('');
     setShowQuestionModal(false);
     setCurrentSectionIndex(currentSectionIndex + 1);
-    setSectionComplete(true); // Mark as complete to show continue button
+    setSectionComplete(true);
   };
 
   const handleWpmChange = (newWpm) => {
@@ -402,7 +419,6 @@ ${text}
 
   return (
     <div className="min-h-screen bg-black text-white flex items-center justify-center relative overflow-hidden">
-      {/* Hamburger Menu */}
       <button
         onClick={() => setMenuOpen(!menuOpen)}
         className="fixed top-4 left-4 z-50 p-3 bg-gray-900 bg-opacity-80 hover:bg-opacity-100 rounded-lg transition-all"
@@ -410,7 +426,6 @@ ${text}
         {menuOpen ? <X size={24} /> : <Menu size={24} />}
       </button>
 
-      {/* Slide-out Menu */}
       <div className={`fixed top-0 left-0 h-full w-80 bg-gray-900 z-40 transform transition-transform duration-300 ease-in-out overflow-y-auto ${menuOpen ? 'translate-x-0' : '-translate-x-full'}`}>
         <div className="p-6 pt-20">
           <h2 className="text-xl font-bold mb-6">RSVP Speed Reader</h2>
@@ -454,7 +469,6 @@ More text...
             className="w-full h-40 bg-gray-800 border border-gray-700 rounded-lg p-4 text-sm resize-none focus:outline-none focus:border-gray-600 mb-4"
           />
 
-          {/* AI Question Generation */}
           <div className="mb-6 p-4 bg-gray-800 rounded-lg border border-gray-700">
             <h3 className="text-sm font-semibold text-gray-300 mb-3">AI Question Generator</h3>
             
@@ -465,6 +479,28 @@ More text...
               placeholder="Groq API Key (get free at console.groq.com)"
               className="w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-red-500 mb-3"
             />
+            
+            <div className="mb-3">
+              <label className="block text-xs text-gray-400 mb-2">Question Mode</label>
+              <div className="grid grid-cols-2 gap-2 mb-3">
+                <button
+                  onClick={() => setQuestionMode('chunked')}
+                  className={`px-3 py-2 rounded-lg text-sm transition-colors ${
+                    questionMode === 'chunked' ? 'bg-red-600 text-white' : 'bg-gray-900 hover:bg-gray-700'
+                  }`}
+                >
+                  Chunked
+                </button>
+                <button
+                  onClick={() => setQuestionMode('end')}
+                  className={`px-3 py-2 rounded-lg text-sm transition-colors ${
+                    questionMode === 'end' ? 'bg-red-600 text-white' : 'bg-gray-900 hover:bg-gray-700'
+                  }`}
+                >
+                  All at End
+                </button>
+              </div>
+            </div>
             
             <div className="mb-3">
               <label className="block text-xs text-gray-400 mb-2">Difficulty</label>
@@ -494,6 +530,40 @@ More text...
             <p className="text-xs text-gray-500 mt-2">
               Get free API key: <a href="https://console.groq.com" target="_blank" rel="noopener noreferrer" className="text-red-400 hover:underline">console.groq.com</a>
             </p>
+          </div>
+
+          <div className="mb-6 p-4 bg-gray-800 rounded-lg border border-gray-700">
+            <h3 className="text-sm font-semibold text-gray-300 mb-3">Pause Settings</h3>
+            
+            <div className="mb-4">
+              <label className="block text-xs text-gray-400 mb-2">
+                Comma Pause: {commaMultiplier.toFixed(1)}x
+              </label>
+              <input
+                type="range"
+                min="1"
+                max="3"
+                step="0.1"
+                value={commaMultiplier}
+                onChange={(e) => setCommaMultiplier(parseFloat(e.target.value))}
+                className="w-full"
+              />
+            </div>
+            
+            <div>
+              <label className="block text-xs text-gray-400 mb-2">
+                Period Pause: {periodMultiplier.toFixed(1)}x
+              </label>
+              <input
+                type="range"
+                min="2"
+                max="6"
+                step="0.5"
+                value={periodMultiplier}
+                onChange={(e) => setPeriodMultiplier(parseFloat(e.target.value))}
+                className="w-full"
+              />
+            </div>
           </div>
 
           <div className="mb-6">
@@ -561,7 +631,6 @@ More text...
         </div>
       </div>
 
-      {/* Question Modal */}
       {showQuestionModal && (
         <div className="absolute inset-0 bg-black bg-opacity-95 flex items-center justify-center z-50 p-6">
           <div className="max-w-2xl w-full">
@@ -584,7 +653,6 @@ More text...
         </div>
       )}
 
-      {/* Results Modal */}
       {showResults && (
         <div className="absolute inset-0 bg-black bg-opacity-95 flex items-center justify-center z-50 p-6 overflow-y-auto">
           <div className="max-w-3xl w-full py-8">
@@ -620,7 +688,6 @@ More text...
         </div>
       )}
 
-      {/* Main Reading Area */}
       <div className="w-full h-full flex items-center justify-center relative">
         <div className="absolute left-1/2 w-px bg-gray-600" style={{ height: '180px', top: 'calc(50% - 280px)', transform: 'translateX(-0.5px)' }} />
         <div className="absolute left-1/2 w-px bg-gray-600" style={{ height: '180px', top: 'calc(50% + 100px)', transform: 'translateX(-0.5px)' }} />
@@ -649,7 +716,6 @@ More text...
           )}
         </div>
 
-        {/* Continue Button */}
         {sectionComplete && sections.length > 0 && !showQuestionModal && !showResults && (
           <div className="absolute bottom-20">
             <button
