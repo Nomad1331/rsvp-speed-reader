@@ -22,25 +22,33 @@ export default function RSVPReader() {
     if (words.length === 0 || currentIndex >= words.length) return null;
     const word = words[currentIndex];
     
-    // Handle pause "words" (empty strings)
-    if (!word || word.trim() === '') {
-      return { before: '', orp: ' ', after: '' }; // Show blank space during pause
-    }
-    
     const orpIndex = Math.floor((word.length - 1) / 2);
     
     const before = word.slice(0, orpIndex);
     const orp = word[orpIndex];
     const after = word.slice(orpIndex + 1);
     
-    return { before, orp, after };
+    return { before, orp, after, word };
   };
 
   const currentWord = getCurrentWord();
 
   useEffect(() => {
     if (isPlaying && words.length > 0 && countdown === 0) {
-      intervalRef.current = setInterval(() => {
+      const word = words[currentIndex];
+      const endsWithComma = word?.endsWith(',');
+      const endsWithPeriod = word?.endsWith('.') || word?.endsWith('!') || word?.endsWith('?');
+      const endsWithSemicolon = word?.endsWith(';') || word?.endsWith(':');
+      
+      // Calculate how long to show this word
+      let displayTime = delay;
+      if (endsWithComma || endsWithSemicolon) {
+        displayTime = delay * 1.5; // 50% longer
+      } else if (endsWithPeriod) {
+        displayTime = delay * 4; // 4x longer
+      }
+      
+      intervalRef.current = setTimeout(() => {
         setCurrentIndex((prev) => {
           if (prev >= words.length - 1) {
             setIsPlaying(false);
@@ -48,19 +56,19 @@ export default function RSVPReader() {
           }
           return prev + 1;
         });
-      }, delay);
+      }, displayTime);
     } else {
       if (intervalRef.current) {
-        clearInterval(intervalRef.current);
+        clearTimeout(intervalRef.current);
       }
     }
 
     return () => {
       if (intervalRef.current) {
-        clearInterval(intervalRef.current);
+        clearTimeout(intervalRef.current);
       }
     };
-  }, [isPlaying, words.length, delay, countdown]);
+  }, [isPlaying, words.length, delay, countdown, currentIndex]);
 
   const handleFileUpload = async (e) => {
     const file = e.target.files?.[0];
@@ -96,7 +104,7 @@ export default function RSVPReader() {
 
         setLoadingProgress('Processing words...');
         setText(fullText);
-        const wordsArray = processTextWithPauses(fullText);
+        const wordsArray = fullText.split(/\s+/).filter(w => w.length > 0);
         setWords(wordsArray);
         setCurrentIndex(0);
         setIsPlaying(false);
@@ -105,7 +113,7 @@ export default function RSVPReader() {
       } else if (file.type === 'text/plain') {
         const content = await file.text();
         setText(content);
-        const wordsArray = processTextWithPauses(content);
+        const wordsArray = content.split(/\s+/).filter(w => w.length > 0);
         setWords(wordsArray);
         setCurrentIndex(0);
         setIsPlaying(false);
@@ -125,36 +133,10 @@ export default function RSVPReader() {
   const handlePaste = (e) => {
     const pastedText = e.target.value;
     setText(pastedText);
-    const wordsArray = processTextWithPauses(pastedText);
+    const wordsArray = pastedText.split(/\s+/).filter(w => w.length > 0);
     setWords(wordsArray);
     setCurrentIndex(0);
     setIsPlaying(false);
-  };
-
-  // Process text to add pauses at punctuation
-  const processTextWithPauses = (content) => {
-    // Split by whitespace first
-    const rawWords = content.split(/\s+/).filter(w => w.length > 0);
-    const processedWords = [];
-    
-    rawWords.forEach(word => {
-      // Check if word ends with punctuation
-      const endsWithComma = word.endsWith(',');
-      const endsWithPeriod = word.endsWith('.') || word.endsWith('!') || word.endsWith('?');
-      const endsWithSemicolon = word.endsWith(';') || word.endsWith(':');
-      
-      // Add the word itself
-      processedWords.push(word);
-      
-      // Add pause "words" (empty strings that will show as blank)
-      if (endsWithComma || endsWithSemicolon) {
-        processedWords.push('', ''); // 2 extra beats for comma/semicolon
-      } else if (endsWithPeriod) {
-        processedWords.push('', '', '', ''); // 4 extra beats for period/end of sentence
-      }
-    });
-    
-    return processedWords;
   };
 
   const togglePlay = () => {
@@ -363,8 +345,8 @@ export default function RSVPReader() {
         
         <div className="text-center px-4">
           {countdown > 0 ? (
-            <div className="text-7xl sm:text-9xl font-bold text-red-500">
-              {countdown}
+            <div className="text-4xl sm:text-5xl md:text-6xl font-bold text-red-500">
+              Get Ready
             </div>
           ) : currentWord ? (
             <div className="text-4xl sm:text-5xl md:text-6xl lg:text-7xl font-mono tracking-wider inline-flex items-center">
