@@ -654,10 +654,15 @@ More text...
       )}
 
       {showResults && (
-        <div className="fixed inset-0 bg-black bg-opacity-95 flex items-start justify-center z-50 p-6 overflow-y-auto">
-          <div className="max-w-3xl w-full py-8 my-8">
-            <h2 className="text-3xl font-bold text-red-500 mb-8">Session Complete!</h2>
-            <div className="space-y-6">
+        <div className="fixed inset-0 bg-black bg-opacity-95 z-50 flex flex-col">
+          {/* Fixed Header */}
+          <div className="flex-shrink-0 p-6 border-b border-gray-800">
+            <h2 className="text-3xl font-bold text-red-500">Session Complete!</h2>
+          </div>
+          
+          {/* Scrollable Content */}
+          <div className="flex-1 overflow-y-auto p-6">
+            <div className="max-w-3xl mx-auto space-y-6">
               {qaHistory.map((qa, idx) => (
                 <div key={idx} className="bg-gray-900 rounded-lg p-6">
                   <p className="text-lg font-semibold text-white mb-3">Q{idx + 1}: {qa.question}</p>
@@ -665,6 +670,10 @@ More text...
                 </div>
               ))}
             </div>
+          </div>
+          
+          {/* Fixed Footer Button */}
+          <div className="flex-shrink-0 p-6 border-t border-gray-800">
             <button
               onClick={() => {
                 setShowResults(false);
@@ -680,7 +689,7 @@ More text...
                   }
                 }
               }}
-              className="w-full mt-8 px-6 py-3 bg-gray-800 hover:bg-gray-700 rounded-lg transition-colors font-semibold"
+              className="w-full max-w-3xl mx-auto block px-6 py-3 bg-gray-800 hover:bg-gray-700 rounded-lg transition-colors font-semibold"
             >
               Start New Session
             </button>
