@@ -66,7 +66,14 @@ export default function RSVPReader() {
 
   // Parse structured text
   const parseStructuredText = (content) => {
-    const lines = content.split('\n');
+    // Normalize the format - ensure markers are on their own lines
+    const normalized = content
+      .replace(/===TEXT===/g, '\n===TEXT===\n')
+      .replace(/===QUESTION===/g, '\n===QUESTION===\n')
+      .replace(/===END===/g, '\n===END===\n')
+      .replace(/\n\n+/g, '\n'); // Remove extra blank lines
+    
+    const lines = normalized.split('\n');
     const parsed = [];
     let currentSection = { type: null, content: '' };
     let insideSection = false;
