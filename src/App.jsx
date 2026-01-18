@@ -31,6 +31,8 @@ export default function RSVPReader() {
   const [qaHistory, setQaHistory] = useState([]);
   const [showResults, setShowResults] = useState(false);
   const [sectionComplete, setSectionComplete] = useState(false);
+  const [gradedResults, setGradedResults] = useState(null);
+  const [isGrading, setIsGrading] = useState(false);
   
   const intervalRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -306,6 +308,91 @@ IMPORTANT:
     }
   };
 
+  const gradeAnswers = async () => {
+    if (!groqApiKey) {
+      // If no API key, show results without grading
+      setShowResults(true);
+      return;
+    }
+
+    setIsGrading(true);
+    setShowResults(true);
+
+    try {
+      const qaText = qaHistory.map((qa, idx) => 
+        `Question ${idx + 1}: ${qa.question}\nUser's Answer: ${qa.answer || '(No answer provided)'}`
+      ).join('\n\n');
+
+      const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${groqApiKey}`
+        },
+        body: JSON.stringify({
+          model: 'llama-3.3-70b-versatile',
+          messages: [{
+            role: 'user',
+            content: `You are grading comprehension test answers. For each answer, determine if it's correct, partially correct, or incorrect based on the original text. Be lenient - accept answers that capture the main idea even if not word-for-word.
+
+Original Text:
+${text}
+
+Questions and Answers:
+${qaText}
+
+For each question, provide:
+1. Status: "correct", "partial", or "incorrect"
+2. The correct/complete answer
+3. Brief feedback (one sentence)
+
+Respond in JSON format:
+{
+  "grades": [
+    {
+      "questionNumber": 1,
+      "status": "correct/partial/incorrect",
+      "correctAnswer": "...",
+      "feedback": "..."
+    }
+  ],
+  "summary": {
+    "correct": X,
+    "total": Y,
+    "strengths": "...",
+    "weaknesses": "..."
+  }
+}
+
+Be encouraging in feedback!`
+          }],
+          temperature: 0.3,
+          max_tokens: 2000
+        })
+      });
+
+      if (!response.ok) {
+        throw new Error('Failed to grade answers');
+      }
+
+      const data = await response.json();
+      let gradingText = data.choices[0].message.content;
+      
+      // Clean up potential markdown formatting
+      gradingText = gradingText.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
+      
+      const grading = JSON.parse(gradingText);
+      setGradedResults(grading);
+      
+    } catch (error) {
+      console.error('Grading error:', error);
+      // Show results anyway without grading
+      setGradedResults(null);
+    } finally {
+      setIsGrading(false);
+    }
+  };
+
   const togglePlay = () => {
     if (words.length === 0) {
       setMenuOpen(true);
@@ -348,7 +435,7 @@ IMPORTANT:
   const handleContinue = () => {
     if (currentSectionIndex >= sections.length - 1) {
       if (qaHistory.length > 0) {
-        setShowResults(true);
+        gradeAnswers();
       }
       return;
     }
@@ -664,18 +751,104 @@ More text...
         <div className="fixed inset-0 bg-black bg-opacity-95 z-50 flex flex-col">
           {/* Fixed Header */}
           <div className="flex-shrink-0 p-6 border-b border-gray-800">
-            <h2 className="text-3xl font-bold text-red-500">Session Complete!</h2>
+            <h2 className="text-3xl font-bold text-red-500">
+              {isGrading ? 'Grading Your Answers...' : 'Session Complete!'}
+            </h2>
+            {gradedResults && (
+              <div className="mt-4 text-lg">
+                <span className="text-green-500 font-semibold">
+                  Score: {gradedResults.summary.correct}/{gradedResults.summary.total}
+                </span>
+                <span className="text-gray-400 ml-2">
+                  ({Math.round((gradedResults.summary.correct / gradedResults.summary.total) * 100)}%)
+                </span>
+              </div>
+            )}
           </div>
           
           {/* Scrollable Content */}
           <div className="flex-1 overflow-y-auto p-6">
             <div className="max-w-3xl mx-auto space-y-6">
-              {qaHistory.map((qa, idx) => (
-                <div key={idx} className="bg-gray-900 rounded-lg p-6">
-                  <p className="text-lg font-semibold text-white mb-3">Q{idx + 1}: {qa.question}</p>
-                  <p className="text-gray-300">Your answer: {qa.answer || '(No answer provided)'}</p>
+              {isGrading ? (
+                <div className="text-center text-gray-400 py-8">
+                  <div className="animate-pulse">Analyzing your answers with AI...</div>
                 </div>
-              ))}
+              ) : gradedResults ? (
+                <>
+                  {/* Summary */}
+                  <div className="bg-gray-900 rounded-lg p-6 border-2 border-gray-700">
+                    <h3 className="text-xl font-bold text-white mb-4">Performance Summary</h3>
+                    <div className="space-y-2 text-gray-300">
+                      <p><span className="font-semibold text-green-400">Strengths:</span> {gradedResults.summary.strengths}</p>
+                      <p><span className="font-semibold text-yellow-400">Areas to improve:</span> {gradedResults.summary.weaknesses}</p>
+                    </div>
+                  </div>
+
+                  {/* Graded Answers */}
+                  {qaHistory.map((qa, idx) => {
+                    const grade = gradedResults.grades[idx];
+                    const statusColors = {
+                      correct: 'border-green-500 bg-green-950',
+                      partial: 'border-yellow-500 bg-yellow-950',
+                      incorrect: 'border-red-500 bg-red-950'
+                    };
+                    const statusIcons = {
+                      correct: '✓',
+                      partial: '⚠',
+                      incorrect: '✗'
+                    };
+                    const statusLabels = {
+                      correct: 'Correct',
+                      partial: 'Partially Correct',
+                      incorrect: 'Incorrect'
+                    };
+
+                    return (
+                      <div key={idx} className={`rounded-lg p-6 border-2 ${statusColors[grade?.status] || 'border-gray-700 bg-gray-900'}`}>
+                        <div className="flex items-start justify-between mb-3">
+                          <p className="text-lg font-semibold text-white">Q{idx + 1}: {qa.question}</p>
+                          {grade && (
+                            <span className={`text-2xl ${grade.status === 'correct' ? 'text-green-400' : grade.status === 'partial' ? 'text-yellow-400' : 'text-red-400'}`}>
+                              {statusIcons[grade.status]}
+                            </span>
+                          )}
+                        </div>
+                        
+                        <div className="space-y-3">
+                          <div>
+                            <p className="text-sm text-gray-400 mb-1">Your answer:</p>
+                            <p className="text-gray-200">{qa.answer || '(No answer provided)'}</p>
+                          </div>
+                          
+                          {grade && (
+                            <>
+                              <div>
+                                <p className="text-sm text-gray-400 mb-1">Correct answer:</p>
+                                <p className="text-gray-200">{grade.correctAnswer}</p>
+                              </div>
+                              
+                              <div className="pt-2 border-t border-gray-700">
+                                <p className="text-sm font-semibold text-gray-300 mb-1">
+                                  {statusLabels[grade.status]}
+                                </p>
+                                <p className="text-sm text-gray-400">{grade.feedback}</p>
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </>
+              ) : (
+                // Fallback if no grading
+                qaHistory.map((qa, idx) => (
+                  <div key={idx} className="bg-gray-900 rounded-lg p-6">
+                    <p className="text-lg font-semibold text-white mb-3">Q{idx + 1}: {qa.question}</p>
+                    <p className="text-gray-300">Your answer: {qa.answer || '(No answer provided)'}</p>
+                  </div>
+                ))
+              )}
             </div>
           </div>
           
@@ -684,6 +857,7 @@ More text...
             <button
               onClick={() => {
                 setShowResults(false);
+                setGradedResults(null);
                 setCurrentSectionIndex(0);
                 setSectionComplete(false);
                 setQaHistory([]);
@@ -696,7 +870,8 @@ More text...
                   }
                 }
               }}
-              className="w-full max-w-3xl mx-auto block px-6 py-3 bg-gray-800 hover:bg-gray-700 rounded-lg transition-colors font-semibold"
+              disabled={isGrading}
+              className="w-full max-w-3xl mx-auto block px-6 py-3 bg-gray-800 hover:bg-gray-700 disabled:bg-gray-700 disabled:cursor-not-allowed rounded-lg transition-colors font-semibold"
             >
               Start New Session
             </button>
